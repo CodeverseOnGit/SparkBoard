@@ -362,6 +362,48 @@ JSON format:
 
       <div style={s.toolbar}>
         <input style={s.search} placeholder="🔍 Search ideas..." value={search} onChange={e => setSearch(e.target.value)} />
+        <div style={s.toolbar}>
+
+  {/* JSON Save / Upload */}
+  <button
+    style={s.btn()}
+    onClick={() => {
+      const blob = new Blob([JSON.stringify(ideas, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "sparkboard_ideas.json";
+      a.click();
+      URL.revokeObjectURL(url);
+    }}
+  >
+    💾 Export JSON
+  </button>
+
+  <input
+    type="file"
+    accept=".json"
+    style={{ display: "none" }}
+    id="upload-json"
+    onChange={e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        try {
+          const imported = JSON.parse(ev.target.result);
+          if (Array.isArray(imported)) setIdeas(imported);
+        } catch {
+          alert("Invalid JSON file.");
+        }
+      };
+      reader.readAsText(file);
+    }}
+  />
+  <label htmlFor="upload-json" style={s.btn()}>
+    📂 Upload JSON
+  </label>
+</div>
         <span style={{ fontSize: 12, color: "#64748b" }}>Tags:</span>
         {["All", ...TAGS].map(t => <span key={t} style={s.chip(filterTag === t)} onClick={() => setFilterTag(t)}>{t}</span>)}
         <span style={{ fontSize: 12, color: "#64748b", marginLeft: 8 }}>Status:</span>
