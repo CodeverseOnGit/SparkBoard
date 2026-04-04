@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 
 const TAGS = [
   "AI",
@@ -197,367 +197,20 @@ function useLocalStorage(key, init) {
   return [val, setVal];
 }
 
-export default function SparkBoard() {
-  const [ideas, setIdeas] = useLocalStorage("sparkboard_ideas", SAMPLE_IDEAS);
-  const [view, setView] = useState("grid");
-  const [search, setSearch] = useState("");
-  const [filterTag, setFilterTag] = useState("All");
-  const [filterStatus, setFilterStatus] = useState("All");
-  const [selected, setSelected] = useState(null);
-  const [showNew, setShowNew] = useState(false);
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiResult, setAiResult] = useState(null);
-  const [dragId, setDragId] = useState(null);
-  const [newIdea, setNewIdea] = useState({
-    title: "",
-    desc: "",
-    tags: [],
-    status: "Idea",
-    emoji: "💡",
-    demand: 3,
-    difficulty: 3,
-    profit: 3,
-    problem: "",
-    solution: "",
-    features: [],
-    progress: {
-      Research: false,
-      Design: false,
-      Prototype: false,
-      Launch: false,
-    },
-  });
+function StarRating({ val, onChange }) {
+  return (
+    <div style={{ display: "flex", gap: 2 }}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <span key={n} style={{ fontSize: 16, cursor: "pointer", color: n <= val ? "#fbbf24" : "#2a2a3e" }} onClick={() => onChange(n)}>
+          ★
+        </span>
+      ))}
+    </div>
+  );
+}
 
-  const filtered = ideas.filter((i) => {
-    const q = search.toLowerCase();
-    const matchQ =
-      !q ||
-      i.title.toLowerCase().includes(q) ||
-      i.desc.toLowerCase().includes(q);
-    const matchTag = filterTag === "All" || i.tags.includes(filterTag);
-    const matchStatus = filterStatus === "All" || i.status === filterStatus;
-    return matchQ && matchTag && matchStatus;
-  });
-
-  function addIdea() {
-    if (!newIdea.title.trim()) return;
-    setIdeas((prev) => [
-      { ...newIdea, id: Date.now(), createdAt: Date.now() },
-      ...prev,
-    ]);
-    setNewIdea({
-      title: "",
-      desc: "",
-      tags: [],
-      status: "Idea",
-      emoji: "💡",
-      demand: 3,
-      difficulty: 3,
-      profit: 3,
-      problem: "",
-      solution: "",
-      features: [],
-      progress: {
-        Research: false,
-        Design: false,
-        Prototype: false,
-        Launch: false,
-      },
-    });
-    setShowNew(false);
-  }
-
-  function updateIdea(id, patch) {
-    setIdeas((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)));
-    if (selected?.id === id) setSelected((s) => ({ ...s, ...patch }));
-  }
-
-  function deleteIdea(id) {
-    setIdeas((prev) => prev.filter((i) => i.id !== id));
-    setSelected(null);
-  }
-
-  async function expandWithAI(idea) {
-    setAiLoading(true);
-    setAiResult(null);
-    try {
-      const res = await fetch("https://api.anthropic.com/v1/messages", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: "claude-sonnet-4-20250514",
-          max_tokens: 1000,
-          messages: [
-            {
-              role: "user",
-              content: `Expand this startup idea into a structured plan. Respond ONLY in JSON, no markdown, no backticks.
-Idea: "${idea.title}" - ${idea.desc}
-Problem: ${idea.problem || "Not specified"}
-
-JSON format:
-{
-  "oneLiner": "crisp 1-sentence pitch",
-  "targetUser": "specific person this is for",
-  "mvpFeatures": ["feature1","feature2","feature3"],
-  "monetization": ["strategy1","strategy2"],
-  "techStack": ["tech1","tech2","tech3"],
-  "competitors": ["competitor1","competitor2"],
-  "mvpTimeline": "X weeks to MVP",
-  "bigRisk": "the #1 risk"
-}`,
-            },
-          ],
-        }),
-      });
-      const data = await res.json();
-      const text = data.content?.map((c) => c.text || "").join("") || "";
-      const clean = text.replace(/```json|```/g, "").trim();
-      setAiResult(JSON.parse(clean));
-    } catch (e) {
-      setAiResult({ error: "AI expansion failed. Check API access." });
-    }
-    setAiLoading(false);
-  }
-
-  function onDragStart(id) {
-    setDragId(id);
-  }
-  function onDropStatus(status) {
-    if (dragId) {
-      updateIdea(dragId, { status });
-      setDragId(null);
-    }
-  }
-
-  const s = {
-    // styles
-    app: {
-      minHeight: "100vh",
-      background: "#0a0a0f",
-      color: "#e2e8f0",
-      fontFamily: "'DM Sans', 'Segoe UI', sans-serif",
-      paddingBottom: 80,
-    },
-    header: {
-      borderBottom: "1px solid #1e1e2e",
-      padding: "0 24px",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between",
-      height: 60,
-      position: "sticky",
-      top: 0,
-      background: "#0a0a0fee",
-      backdropFilter: "blur(12px)",
-      zIndex: 100,
-    },
-    logo: {
-      fontFamily: "'Syne', 'DM Sans', sans-serif",
-      fontWeight: 800,
-      fontSize: 22,
-      background: "linear-gradient(135deg,#a78bfa,#60a5fa)",
-      WebkitBackgroundClip: "text",
-      WebkitTextFillColor: "transparent",
-    },
-    viewBtn: (active) => ({
-      padding: "6px 14px",
-      borderRadius: 8,
-      border: "1px solid",
-      borderColor: active ? "#a78bfa" : "#2a2a3e",
-      background: active ? "#2d1b6920" : "transparent",
-      color: active ? "#a78bfa" : "#64748b",
-      fontSize: 13,
-      cursor: "pointer",
-      transition: "all .2s",
-    }),
-    toolbar: {
-      padding: "16px 24px",
-      display: "flex",
-      gap: 12,
-      flexWrap: "wrap",
-      alignItems: "center",
-      borderBottom: "1px solid #1e1e2e",
-    },
-    search: {
-      flex: 1,
-      minWidth: 200,
-      padding: "8px 14px",
-      borderRadius: 10,
-      border: "1px solid #2a2a3e",
-      background: "#12121c",
-      color: "#e2e8f0",
-      fontSize: 14,
-      outline: "none",
-    },
-    chip: (active) => ({
-      padding: "5px 12px",
-      borderRadius: 20,
-      border: "1px solid",
-      borderColor: active ? "#a78bfa" : "#2a2a3e",
-      background: active ? "#2d1b6950" : "transparent",
-      color: active ? "#a78bfa" : "#64748b",
-      fontSize: 12,
-      cursor: "pointer",
-      whiteSpace: "nowrap",
-    }),
-    grid: {
-      display: "grid",
-      gridTemplateColumns: "repeat(auto-fill,minmax(240px,1fr))",
-      gap: 16,
-      padding: 24,
-    },
-    card: {
-      background: "#12121c",
-      border: "1px solid #1e1e2e",
-      borderRadius: 14,
-      padding: 16,
-      cursor: "pointer",
-      transition: "all .2s",
-      position: "relative",
-      overflow: "hidden",
-    },
-    tag: (t) => ({
-      padding: "2px 8px",
-      borderRadius: 20,
-      fontSize: 11,
-      background: TAG_COLORS[t]?.bg || "#1e1e2e",
-      color: TAG_COLORS[t]?.text || "#94a3b8",
-    }),
-    statusBadge: (st) => ({
-      padding: "3px 10px",
-      borderRadius: 20,
-      fontSize: 11,
-      background: STATUS_META[st]?.bg || "#1e1e2e",
-      color: STATUS_META[st]?.color || "#94a3b8",
-      display: "inline-flex",
-      alignItems: "center",
-      gap: 4,
-    }),
-    fab: {
-      position: "fixed",
-      bottom: 28,
-      right: 28,
-      width: 56,
-      height: 56,
-      borderRadius: "50%",
-      background: "linear-gradient(135deg,#7c3aed,#3b82f6)",
-      border: "none",
-      color: "#fff",
-      fontSize: 26,
-      cursor: "pointer",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      boxShadow: "0 4px 24px #7c3aed60",
-      zIndex: 200,
-      transition: "transform .15s",
-    },
-    overlay: {
-      position: "fixed",
-      inset: 0,
-      background: "#000000cc",
-      zIndex: 300,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      padding: 20,
-    },
-    modal: {
-      background: "#12121c",
-      border: "1px solid #2a2a3e",
-      borderRadius: 18,
-      width: "100%",
-      maxWidth: 640,
-      maxHeight: "88vh",
-      overflowY: "auto",
-      padding: 28,
-    },
-    input: {
-      width: "100%",
-      padding: "9px 13px",
-      borderRadius: 8,
-      border: "1px solid #2a2a3e",
-      background: "#0a0a0f",
-      color: "#e2e8f0",
-      fontSize: 14,
-      outline: "none",
-      boxSizing: "border-box",
-    },
-    label: {
-      fontSize: 12,
-      color: "#64748b",
-      marginBottom: 4,
-      display: "block",
-    },
-    btn: (variant) => ({
-      padding: "9px 18px",
-      borderRadius: 9,
-      border: "1px solid",
-      cursor: "pointer",
-      fontSize: 14,
-      fontWeight: 500,
-      ...(variant === "primary"
-        ? {
-            background: "linear-gradient(135deg,#7c3aed,#3b82f6)",
-            borderColor: "transparent",
-            color: "#fff",
-          }
-        : variant === "danger"
-          ? {
-              background: "transparent",
-              borderColor: "#ef4444",
-              color: "#ef4444",
-            }
-          : {
-              background: "transparent",
-              borderColor: "#2a2a3e",
-              color: "#94a3b8",
-            }),
-    }),
-    star: (filled) => ({
-      fontSize: 16,
-      cursor: "pointer",
-      color: filled ? "#fbbf24" : "#2a2a3e",
-    }),
-    kanban: {
-      display: "flex",
-      gap: 16,
-      padding: 24,
-      overflowX: "auto",
-      minHeight: "calc(100vh - 160px)",
-    },
-    kanbanCol: {
-      minWidth: 220,
-      background: "#0d0d17",
-      border: "1px solid #1e1e2e",
-      borderRadius: 14,
-      padding: 14,
-      flex: "0 0 220px",
-    },
-    gistRow: {
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between",
-      padding: "10px 16px",
-      borderBottom: "1px solid #1a1a2e",
-      cursor: "pointer",
-      transition: "background .15s",
-    },
-  };
-
-  function StarRating({ val, onChange }) {
-    return (
-      <div style={{ display: "flex", gap: 2 }}>
-        {[1, 2, 3, 4, 5].map((n) => (
-          <span key={n} style={s.star(n <= val)} onClick={() => onChange(n)}>
-            ★
-          </span>
-        ))}
-      </div>
-    );
-  }
-
-  function IdeaCard({ idea }) {
+  
+  function IdeaCard({ idea, setSelected, s }) {
     const score = scoreIdea(idea);
     return (
       <div
@@ -642,7 +295,9 @@ JSON format:
     );
   }
 
-  function DetailModal({ idea, onClose }) {
+  
+
+function DetailModal({ idea, updateIdea, deleteIdea, expandWithAI, aiLoading, aiResult, onClose, s }) {
     const [tab, setTab] = useState("overview");
     const score = scoreIdea(idea);
     return (
@@ -772,20 +427,24 @@ JSON format:
               {idea.features?.length > 0 && (
                 <div>
                   <label style={s.label}>Features</label>
-                  <ul style={{ margin: 0, paddingLeft: 20 }}>
+                  <div
+                    style={{ display: "flex", flexDirection: "column", gap: 4 }}
+                  >
                     {idea.features.map((f, i) => (
-                      <li
+                      <div
                         key={i}
                         style={{
                           fontSize: 14,
                           color: "#94a3b8",
-                          marginBottom: 4,
+                          padding: "4px 8px",
+                          background: "#0a0a0f",
+                          borderRadius: 6,
                         }}
                       >
                         {f}
-                      </li>
+                      </div>
                     ))}
-                  </ul>
+                  </div>
                 </div>
               )}
               <div>
@@ -1067,9 +726,13 @@ JSON format:
     );
   }
 
-  function NewIdeaModal() {
-    const [feat, setFeat] = useState("");
-    return (
+function NewIdeaModal({ newIdea, setNewIdea, addIdea, setShowNew, s }) {
+  const [feat, setFeat] = useState("");
+  const titleRef = useRef(null);
+  const descRef = useRef(null);
+  const problemRef = useRef(null);
+  const featRef = useRef(null);
+  return (
       <div
         style={s.overlay}
         onClick={(e) => e.target === e.currentTarget && setShowNew(false)}
@@ -1107,6 +770,7 @@ JSON format:
               <div style={{ flex: 1 }}>
                 <label style={s.label}>Title *</label>
                 <input
+                ref={titleRef}
                   style={s.input}
                   placeholder="e.g. AI Resume Analyzer"
                   value={newIdea.title}
@@ -1119,6 +783,7 @@ JSON format:
             <div>
               <label style={s.label}>One-line description</label>
               <input
+              ref={descRef}
                 style={s.input}
                 placeholder="What it does in one sentence"
                 value={newIdea.desc}
@@ -1130,6 +795,7 @@ JSON format:
             <div>
               <label style={s.label}>Problem it solves</label>
               <input
+              ref={problemRef}
                 style={s.input}
                 placeholder="Pain point..."
                 value={newIdea.problem}
@@ -1181,6 +847,7 @@ JSON format:
             <div>
               <label style={s.label}>Add Features (press Enter)</label>
               <input
+              ref={featRef}
                 style={s.input}
                 placeholder="e.g. PDF upload"
                 value={feat}
@@ -1247,6 +914,364 @@ JSON format:
     );
   }
 
+export default function SparkBoard() {
+  const [ideas, setIdeas] = useLocalStorage("sparkboard_ideas", SAMPLE_IDEAS);
+  const [view, setView] = useState("grid");
+  const [search, setSearch] = useState("");
+  const [filterTag, setFilterTag] = useState("All");
+  const [filterStatus, setFilterStatus] = useState("All");
+  const [selected, setSelected] = useState(null);
+  const [showNew, setShowNew] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiResult, setAiResult] = useState(null);
+  const [dragId, setDragId] = useState(null);
+  const [newIdea, setNewIdea] = useState({
+    title: "",
+    desc: "",
+    tags: [],
+    status: "Idea",
+    emoji: "💡",
+    demand: 3,
+    difficulty: 3,
+    profit: 3,
+    problem: "",
+    solution: "",
+    features: [],
+    progress: {
+      Research: false,
+      Design: false,
+      Prototype: false,
+      Launch: false,
+    },
+  });
+
+  const filtered = useMemo(() => {
+  return ideas.filter((i) => {
+    const q = search.toLowerCase();
+    const matchQ =
+      !q ||
+      i.title.toLowerCase().includes(q) ||
+      i.desc.toLowerCase().includes(q);
+    const matchTag = filterTag === "All" || i.tags.includes(filterTag);
+    const matchStatus = filterStatus === "All" || i.status === filterStatus;
+    return matchQ && matchTag && matchStatus;
+  });
+}, [ideas, search, filterTag, filterStatus]);
+
+  function addIdea() {
+    if (!newIdea.title.trim()) return;
+    setIdeas((prev) => [
+      { ...newIdea, id: Date.now(), createdAt: Date.now() },
+      ...prev,
+    ]);
+    setNewIdea({
+      title: "",
+      desc: "",
+      tags: [],
+      status: "Idea",
+      emoji: "💡",
+      demand: 3,
+      difficulty: 3,
+      profit: 3,
+      problem: "",
+      solution: "",
+      features: [],
+      progress: {
+        Research: false,
+        Design: false,
+        Prototype: false,
+        Launch: false,
+      },
+    });
+    setShowNew(false);
+  }
+
+function updateIdea(id, patch) {
+  setIdeas((prev) =>
+    prev.map((i) => (i.id === id ? { ...i, ...patch } : i))
+  );
+
+  setSelected((prev) =>
+    prev && prev.id === id ? { ...prev, ...patch } : prev
+  );
+}
+
+  function deleteIdea(id) {
+    setIdeas((prev) => prev.filter((i) => i.id !== id));
+    setSelected(null);
+  }
+
+  async function expandWithAI(idea) {
+    setAiLoading(true);
+    setAiResult(null);
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-20250514",
+          max_tokens: 1000,
+          messages: [
+            {
+              role: "user",
+              content: `Expand this startup idea into a structured plan. Respond ONLY in JSON, no markdown, no backticks.
+Idea: "${idea.title}" - ${idea.desc}
+Problem: ${idea.problem || "Not specified"}
+
+JSON format:
+{
+  "oneLiner": "crisp 1-sentence pitch",
+  "targetUser": "specific person this is for",
+  "mvpFeatures": ["feature1","feature2","feature3"],
+  "monetization": ["strategy1","strategy2"],
+  "techStack": ["tech1","tech2","tech3"],
+  "competitors": ["competitor1","competitor2"],
+  "mvpTimeline": "X weeks to MVP",
+  "bigRisk": "the #1 risk"
+}`,
+            },
+          ],
+        }),
+      });
+      const data = await res.json();
+      const text = data.content?.map((c) => c.text || "").join("") || "";
+      const clean = text.replace(/```json|```/g, "").trim();
+      setAiResult(JSON.parse(clean));
+    } catch (e) {
+      setAiResult({ error: "AI expansion failed. Check API access." });
+    }
+    setAiLoading(false);
+  }
+
+  function onDragStart(id) {
+    setDragId(id);
+  }
+  function onDropStatus(status) {
+    if (dragId) {
+      updateIdea(dragId, { status });
+      setDragId(null);
+    }
+  }
+
+  const s = {
+    // styles
+    app: {
+      minHeight: "100vh",
+      background: "#0a0a0f",
+      color: "#e2e8f0",
+      fontFamily: "'DM Sans', 'Segoe UI', sans-serif",
+      paddingBottom: 80,
+    },
+    header: {
+      borderBottom: "1px solid #1e1e2e",
+      padding: "0 24px",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      height: 60,
+      position: "sticky",
+      top: 0,
+      background: "#0a0a0fee",
+      backdropFilter: "blur(12px)",
+      zIndex: 100,
+    },
+    logo: {
+      fontFamily: "'Syne', 'DM Sans', sans-serif",
+      fontWeight: 800,
+      fontSize: 22,
+      background: "linear-gradient(135deg,#a78bfa,#60a5fa)",
+      WebkitBackgroundClip: "text",
+      WebkitTextFillColor: "transparent",
+    },
+    viewBtn: (active) => ({
+      padding: "6px 14px",
+      borderRadius: 8,
+      border: "1px solid",
+      borderColor: active ? "#a78bfa" : "#2a2a3e",
+      background: active ? "#2d1b6920" : "transparent",
+      color: active ? "#a78bfa" : "#64748b",
+      fontSize: 13,
+      cursor: "pointer",
+      transition: "all .2s",
+    }),
+    toolbar: {
+      padding: "16px 24px",
+      display: "flex",
+      gap: 12,
+      flexWrap: "wrap",
+      alignItems: "center",
+      borderBottom: "1px solid #1e1e2e",
+    },
+    search: {
+      flex: 1,
+      minWidth: 200,
+      padding: "8px 14px",
+      borderRadius: 10,
+      border: "1px solid #2a2a3e",
+      background: "#12121c",
+      color: "#e2e8f0",
+      fontSize: 14,
+      outline: "none",
+    },
+    chip: (active) => ({
+      padding: "5px 12px",
+      borderRadius: 20,
+      border: "1px solid",
+      borderColor: active ? "#a78bfa" : "#2a2a3e",
+      background: active ? "#2d1b6950" : "transparent",
+      color: active ? "#a78bfa" : "#64748b",
+      fontSize: 12,
+      cursor: "pointer",
+      whiteSpace: "nowrap",
+    }),
+    grid: {
+      display: "grid",
+      gridTemplateColumns: "repeat(auto-fill,minmax(240px,1fr))",
+      gap: 16,
+      padding: 24,
+    },
+    card: {
+      background: "#12121c",
+      border: "1px solid #1e1e2e",
+      borderRadius: 14,
+      padding: 16,
+      cursor: "pointer",
+      transition: "all .2s",
+      position: "relative",
+      overflow: "hidden",
+    },
+    tag: (t) => ({
+      padding: "2px 8px",
+      borderRadius: 20,
+      fontSize: 11,
+      background: TAG_COLORS[t]?.bg || "#1e1e2e",
+      color: TAG_COLORS[t]?.text || "#94a3b8",
+    }),
+    statusBadge: (st) => ({
+      padding: "3px 10px",
+      borderRadius: 20,
+      fontSize: 11,
+      background: STATUS_META[st]?.bg || "#1e1e2e",
+      color: STATUS_META[st]?.color || "#94a3b8",
+      display: "inline-flex",
+      alignItems: "center",
+      gap: 4,
+    }),
+    fab: {
+      position: "fixed",
+      bottom: 28,
+      right: 28,
+      width: 56,
+      height: 56,
+      borderRadius: "50%",
+      background: "linear-gradient(135deg,#7c3aed,#3b82f6)",
+      border: "none",
+      color: "#fff",
+      fontSize: 26,
+      cursor: "pointer",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      boxShadow: "0 4px 24px #7c3aed60",
+      zIndex: 200,
+      transition: "transform .15s",
+    },
+    overlay: {
+      position: "fixed",
+      inset: 0,
+      background: "#000000cc",
+      zIndex: 300,
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      padding: 20,
+    },
+    modal: {
+      background: "#12121c",
+      border: "1px solid #2a2a3e",
+      borderRadius: 18,
+      width: "100%",
+      maxWidth: 640,
+      maxHeight: "88vh",
+      overflowY: "auto",
+      padding: 28,
+    },
+    input: {
+      width: "100%",
+      padding: "9px 13px",
+      borderRadius: 8,
+      border: "1px solid #2a2a3e",
+      background: "#0a0a0f",
+      color: "#e2e8f0",
+      fontSize: 14,
+      outline: "none",
+      boxSizing: "border-box",
+    },
+    label: {
+      fontSize: 12,
+      color: "#64748b",
+      marginBottom: 4,
+      display: "block",
+    },
+    btn: (variant) => ({
+      padding: "9px 18px",
+      borderRadius: 9,
+      border: "1px solid",
+      cursor: "pointer",
+      fontSize: 14,
+      fontWeight: 500,
+      ...(variant === "primary"
+        ? {
+            background: "linear-gradient(135deg,#7c3aed,#3b82f6)",
+            borderColor: "transparent",
+            color: "#fff",
+          }
+        : variant === "danger"
+          ? {
+              background: "transparent",
+              borderColor: "#ef4444",
+              color: "#ef4444",
+            }
+          : {
+              background: "transparent",
+              borderColor: "#2a2a3e",
+              color: "#94a3b8",
+            }),
+    }),
+    star: (filled) => ({
+      fontSize: 16,
+      cursor: "pointer",
+      color: filled ? "#fbbf24" : "#2a2a3e",
+    }),
+    kanban: {
+      display: "flex",
+      gap: 16,
+      padding: 24,
+      overflowX: "auto",
+      minHeight: "calc(100vh - 160px)",
+    },
+    kanbanCol: {
+      minWidth: 220,
+      background: "#0d0d17",
+      border: "1px solid #1e1e2e",
+      borderRadius: 14,
+      padding: 14,
+      flex: "0 0 220px",
+    },
+    gistRow: {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      padding: "10px 16px",
+      borderBottom: "1px solid #1a1a2e",
+      cursor: "pointer",
+      transition: "background .15s",
+    },
+  };
+
+  
+
+
   const kanbanCols = ["Idea", "Planning", "Building", "Testing", "Done"];
 
   return (
@@ -1276,7 +1301,7 @@ JSON format:
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <div style={s.toolbar}>
+        <div style={{ display: "flex", gap: 10 }}>
           {/* JSON Save / Upload */}
           <button
             style={s.btn()}
@@ -1346,7 +1371,7 @@ JSON format:
       {view === "grid" && (
         <div style={s.grid}>
           {filtered.map((i) => (
-            <IdeaCard key={i.id} idea={i} />
+            <IdeaCard key={i.id} idea={i} setSelected={setSelected} s={s} />
           ))}
           {filtered.length === 0 && (
             <div
@@ -1561,15 +1586,29 @@ JSON format:
       </button>
 
       {selected && (
-        <DetailModal
-          idea={selected}
+  <DetailModal
+    idea={selected}
+    updateIdea={updateIdea}
+    deleteIdea={deleteIdea}
+    expandWithAI={expandWithAI}
+    aiLoading={aiLoading}
+    aiResult={aiResult}
+    s={s}
           onClose={() => {
             setSelected(null);
             setAiResult(null);
           }}
         />
       )}
-      {showNew && <NewIdeaModal />}
+      {showNew && (
+  <NewIdeaModal
+    newIdea={newIdea}
+    setNewIdea={setNewIdea}
+    addIdea={addIdea}
+    setShowNew={setShowNew}
+    s={s}
+  />
+)}
     </div>
   );
 }
